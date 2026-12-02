@@ -17,9 +17,17 @@ Open the [latest GitHub release](https://github.com/vstepanyuk/december-workbenc
 | Linux, x64 | `december-workbench-linux-x64.tar.gz` | Extract with `tar -xzf december-workbench-linux-x64.tar.gz`, then run `./aoc-client` from the extracted location. |
 | Windows, x64 | `december-workbench-windows-x64.zip` | Extract All, then open `aoc-client.exe` from the extracted folder. |
 
-The macOS app has no Developer ID signature or notarization, so Gatekeeper may block it. Verify the download before opening it, or build from source. The Linux archive targets Ubuntu 24.04 and needs a graphical Wayland or X11 session with a working Vulkan driver.
+The Linux archive targets Ubuntu 24.04 and needs a graphical Wayland or X11 session with a working Vulkan driver.
 
 At first launch, follow the **Connect Advent of Code** screen in the app, then choose a year and day. No puzzle descriptions, inputs, or answers are bundled; the app fetches puzzle data from Advent of Code.
+
+### If macOS blocks the first launch
+
+The app requires macOS 15 or later. It has no Developer ID signature and is not notarized, so macOS may block it on first launch.
+
+1. Before opening the app, download the ZIP and its matching `.sha256` file into the same folder. In Terminal, run `shasum -a 256 -c december-workbench-macos-arm64.zip.sha256` from that folder (on Intel, run `shasum -a 256 -c december-workbench-macos-x64.zip.sha256`). Continue only if the command reports `OK`.
+2. Unzip the archive, move `December Workbench.app` to Applications, and try to open it in Finder.
+3. If macOS says it can’t verify the developer or can’t check the app for malware, go to **System Settings → Privacy & Security**, click **Open Anyway**, and confirm. Do not override warnings that the app is damaged or contains malware. See [Apple’s guidance on opening apps safely](https://support.apple.com/en-us/102445).
 
 ## Run your solution
 
