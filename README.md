@@ -6,6 +6,14 @@ https://github.com/user-attachments/assets/48573ca7-49f7-4532-89dc-df71563d70ac
 
 [Download the original recording (MOV, 2:03)](https://github.com/vstepanyuk/december-workbench/releases/download/v0.1.0/demo-original.mov)
 
+## Advent of Code request policy
+
+The [Advent of Code automation wiki](https://www.reddit.com/r/adventofcode/wiki/faqs/automation/) describes how clients can limit requests. December Workbench uses the saved puzzle input when available unless you explicitly refresh it. The app does not poll on a schedule or fetch leaderboard statistics.
+
+Each running app process sends Advent of Code requests one at a time and waits at least five seconds after one finishes before starting the next. If the server responds with HTTP 429, the app waits at least as long as a usable `Retry-After` header specifies, or at least three minutes if the header is missing or invalid. It does not automatically retry the request.
+
+The `User-Agent` header includes the [project repository](https://github.com/vstepanyuk/december-workbench) and the maintainer’s email address, `contact@vitaliy.dev`.
+
 ## Install from GitHub Releases
 
 Open the [latest GitHub release](https://github.com/vstepanyuk/december-workbench/releases/latest). Under **Assets**, download the archive for your platform, not the GitHub-generated source archive. Each archive has a matching `.sha256` file.

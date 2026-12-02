@@ -23,10 +23,11 @@ const ORIGIN: &str = "https://adventofcode.com";
 const USER_AGENT: &str = concat!(
     "aoc-client/",
     env!("CARGO_PKG_VERSION"),
-    " (December Workbench; interactive desktop client)",
+    " (December Workbench; https://github.com/vstepanyuk/december-workbench; contact@vitaliy.dev)",
 );
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
-const REQUEST_GAP: Duration = Duration::from_secs(2);
+const REQUEST_GAP: Duration = Duration::from_secs(5);
+const RATE_LIMIT_FALLBACK: Duration = Duration::from_secs(180);
 const HTML: &str = "text/html";
 const PLAIN_TEXT: &str = "text/plain";
 const COOKIE_PREFIX: &str = "session=";
@@ -50,11 +51,11 @@ pub(crate) fn latest_event_year(at: Timestamp) -> u16 {
 // All handles share one gate, including independently constructed clients.
 static NEXT_REQUEST_AT: Mutex<Option<Instant>> = Mutex::const_new(None);
 
-struct RequestSlot(MutexGuard<'static, Option<Instant>>);
+struct RequestSlot<'a>(MutexGuard<'a, Option<Instant>>);
 
-impl RequestSlot {
-    async fn acquire() -> Self {
-        let next = NEXT_REQUEST_AT.lock().await;
+impl<'a> RequestSlot<'a> {
+    async fn acquire(gate: &'a Mutex<Option<Instant>>) -> Self {
+        let next = gate.lock().await;
         if let Some(deadline) = *next
             && deadline > Instant::now()
         {
@@ -62,13 +63,38 @@ impl RequestSlot {
         }
         Self(next)
     }
+
+    fn observe_rate_limit(
+        &mut self,
+        header: Option<&HeaderValue>,
+        wall_time: Timestamp,
+    ) -> Option<Duration> {
+        let delay = retry_after_delay(header, wall_time);
+        let now = Instant::now();
+        let deadline = delay.and_then(|delay| now.checked_add(delay));
+        *self.0 = Some(deadline.unwrap_or_else(|| now + RATE_LIMIT_FALLBACK));
+        // An unusable header leaves the submission layer to choose its own cooldown.
+        delay.filter(|_| deadline.is_some())
+    }
 }
 
-impl Drop for RequestSlot {
+impl Drop for RequestSlot<'_> {
     fn drop(&mut self) {
         // Leave the gap after the response body, even if an in-flight request is cancelled.
-        *self.0 = Some(Instant::now() + REQUEST_GAP);
+        *self.0 = (*self.0).max(Some(Instant::now() + REQUEST_GAP));
     }
+}
+
+fn retry_after_delay(header: Option<&HeaderValue>, now: Timestamp) -> Option<Duration> {
+    let value = header?.to_str().ok()?.trim();
+    if value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return value.parse().ok().map(Duration::from_secs);
+    }
+    let date = jiff::fmt::rfc2822::parse(value).ok()?.timestamp();
+    if date <= now {
+        return Some(Duration::ZERO);
+    }
+    date.duration_since(now).try_into().ok()
 }
 
 /// The unauthenticated Advent of Code HTTP client. A session is provided per private request.
@@ -252,21 +278,15 @@ impl Aoc {
             .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
             .body(body);
 
-        let _slot = RequestSlot::acquire().await;
-        let response = send(request, Some(session)).await?;
+        let mut slot = RequestSlot::acquire(&NEXT_REQUEST_AT).await;
+        let (response, retry_after) = send(request, Some(session), &mut slot).await?;
         if response.status() == StatusCode::TOO_MANY_REQUESTS {
-            let delay = response
-                .headers()
-                .get(RETRY_AFTER)
-                .and_then(|value| value.to_str().ok())
-                .and_then(|value| value.trim().parse().ok())
-                .map(Duration::from_secs);
             return Ok(SubmissionReply {
                 kind: SubmissionKind::Cooldown,
                 message:
                     "Advent of Code is rate limiting submissions. Wait before submitting again."
                         .to_owned(),
-                retry_after: delay,
+                retry_after,
             });
         }
         let html = response_text(response, Some(session), HTML).await?;
@@ -275,20 +295,30 @@ impl Aoc {
 
     async fn get(&self, path: &str, session: Option<&Session>, media_type: &str) -> Result<String> {
         let request = self.client.get(site_url(path)?);
-        let _slot = RequestSlot::acquire().await;
-        let response = send(request, session).await?;
+        let mut slot = RequestSlot::acquire(&NEXT_REQUEST_AT).await;
+        let (response, _) = send(request, session, &mut slot).await?;
         response_text(response, session, media_type).await
     }
 }
 
-async fn send(mut request: RequestBuilder, session: Option<&Session>) -> Result<Response> {
+async fn send(
+    mut request: RequestBuilder,
+    session: Option<&Session>,
+    slot: &mut RequestSlot<'_>,
+) -> Result<(Response, Option<Duration>)> {
     if let Some(session) = session {
         request = request.header(COOKIE, session.0.cookie.clone());
     }
-    request
+    let response = request
         .send()
         .await
-        .context("Unable to reach Advent of Code")
+        .context("Unable to reach Advent of Code")?;
+    let retry_after = if response.status() == StatusCode::TOO_MANY_REQUESTS {
+        slot.observe_rate_limit(response.headers().get(RETRY_AFTER), Timestamp::now())
+    } else {
+        None
+    };
+    Ok((response, retry_after))
 }
 
 async fn response_text(
@@ -748,6 +778,44 @@ fn parse_input(text: String) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rate_limit_deadline_preserves_the_request_gap_and_usable_retry_after() {
+        let wall_time = "1994-11-06T08:49:37Z".parse().unwrap();
+        let cases = [
+            (Some("60"), Some(60), 60),
+            (Some("Sun, 06 Nov 1994 08:50:37 GMT"), Some(60), 60),
+            (Some("1"), Some(1), 1),
+            (Some("Sun, 06 Nov 1994 08:49:36 GMT"), Some(0), 0),
+            (None, None, 180),
+            (Some("not a date"), None, 180),
+            (Some("18446744073709551615"), None, 180),
+        ];
+        for (header, expected_reply, expected_backoff) in cases {
+            let gate = Mutex::new(None);
+            let mut slot = RequestSlot(gate.try_lock().unwrap());
+            let value = header.map(HeaderValue::from_static);
+            let before_observe = Instant::now();
+            let reply = slot.observe_rate_limit(value.as_ref(), wall_time);
+            let after_observe = Instant::now();
+            assert_eq!(reply, expected_reply.map(Duration::from_secs), "{header:?}");
+
+            let before_drop = Instant::now();
+            drop(slot);
+            let after_drop = Instant::now();
+            let deadline = (*gate.try_lock().unwrap()).unwrap();
+            let backoff = Duration::from_secs(expected_backoff);
+            let gap = Duration::from_secs(5);
+            assert!(
+                deadline >= (before_observe + backoff).max(before_drop + gap),
+                "{header:?}"
+            );
+            assert!(
+                deadline <= (after_observe + backoff).max(after_drop + gap),
+                "{header:?}"
+            );
+        }
+    }
 
     #[test]
     fn new_event_appears_at_midnight_est_and_stays_through_january() {
