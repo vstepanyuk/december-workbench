@@ -167,8 +167,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           # Resolve the current remote tag to the exact commit built by the matrix.
-          tag_path=$(jq -rn --arg tag "$GITHUB_REF_NAME" '$tag | @uri')
-          tag_commit=$(gh api "repos/$GH_REPO/commits/tags/$tag_path" -H 'Accept: application/vnd.github.sha')
+          tag_path=$(jq -rn --arg tag "$GITHUB_REF_NAME" '"refs/tags/\($tag)" | @uri')
+          tag_commit=$(gh api "repos/$GH_REPO/commits/$tag_path" -H 'Accept: application/vnd.github.sha')
           if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
             echo 'The release tag no longer points at the built commit.' >&2
             exit 1
