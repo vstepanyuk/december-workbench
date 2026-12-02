@@ -4,7 +4,7 @@ December Workbench is a native desktop app for [Advent of Code](https://adventof
 
 ![December Workbench showing the Advent of Code sidebar, puzzle tabs, and Rust editor](media/screenshot.png)
 
-[Watch the demo (MP4)](https://raw.githubusercontent.com/vstepanyuk/december-workbench/main/media/demo.mp4)
+[Download the demo (MP4, 20 seconds)](https://raw.githubusercontent.com/vstepanyuk/december-workbench/main/media/demo.mp4)
 
 ## Install from GitHub Releases
 
