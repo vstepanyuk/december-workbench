@@ -32,37 +32,6 @@ Install a runtime for the language you want to use. Runtime and autocomplete too
 
 The editor supplies the selected input as `INPUT`. Print the answer to standard output. **Run Tests** uses the saved example inputs and compares the output with the expected answers for the selected part. **Run Input** uses your personal puzzle input and displays the result for review; it does not submit anything. Check the part and the answer, then choose **Submit Answer** only if you intend to send it. If you edit the solution, run it again before submitting.
 
-## Record a quick walkthrough
-
-Connect off camera and start on **2021 → Day 01 → Part 1**, with Rust selected and the **Description** pane visible. Paste this into the solution editor before recording:
-
-```rust
-fn count_increases(input: &str) -> Result<usize, std::num::ParseIntError> {
-    let mut previous = None;
-    let mut count = 0;
-    for line in input.lines() {
-        let current = line.parse::<u32>()?;
-        if previous.is_some_and(|last| current > last) {
-            count += 1;
-        }
-        previous = Some(current);
-    }
-    Ok(count)
-}
-
-match count_increases(INPUT) {
-    Ok(answer) => println!("{answer}"),
-    Err(error) => eprintln!("Invalid reading: {error}"),
-}
-```
-
-1. **Capture the example.** Drag over just the example input in **Description**. In the selection menu, choose **Save as test input**. Note its number in **Test cases** (`Test 1` if it is the first).
-2. **Attach the expected answer.** Return to **Description**, select only the example’s final answer, and choose **Set expected output for test 1 · Part 1** (use the actual test number if different). Briefly open **Test cases** and expand that test so the **Part 1 expected output** label is visible.
-3. **Show the pass.** Choose **Run Tests** and pause on the `Pass` result for the captured test.
-4. **Review, don’t submit.** Choose **Run Input**, pause on the **Answer** panel, and end the recording without clicking **Submit Answer**.
-
-Keep the cursor and action labels visible. Crop or blur puzzle text, example values, personal inputs and answers, and account details before sharing the recording.
-
 ## Local data and trust
 
 Workbench saves your solutions and test cases locally and caches downloaded puzzle data in the app’s local data directory. It stores the Advent of Code session credential in macOS Keychain, Windows Credential Manager, or an owner-only local file on Linux. Treat the credential like a password: never share it in screenshots, logs, or issue reports. Do not publish the app’s data directory or personal puzzle inputs.
