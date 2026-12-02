@@ -1,0 +1,32 @@
+[package]
+name = "aoc-client"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1"
+directories = "6"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+gpui-kit = { version = "0.12", features = ["tree-sitter-javascript", "tree-sitter-python", "tree-sitter-rust"] }
+hex = "0.4"
+jiff = { version = "1.1", default-features = false, features = ["std"] }
+lsp-types = "0.97"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+scraper = "0.29"
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tempfile = "3"
+tokio = { version = "1", features = ["io-util", "process", "rt-multi-thread", "sync", "time"] }
+webpki-roots = "1"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials"] }

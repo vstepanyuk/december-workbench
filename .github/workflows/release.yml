@@ -1,0 +1,187 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    name: ${{ matrix.artifact }}
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            artifact: december-workbench-macos-arm64
+            format: zip
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+            artifact: december-workbench-macos-x64
+            format: zip
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            artifact: december-workbench-linux-x64
+            format: tar.gz
+          # Includes VS 2022 C++, CMake, and the Windows SDK's FXC shader compiler.
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            artifact: december-workbench-windows-x64
+            format: zip
+    env:
+      RUST_TARGET: ${{ matrix.target }}
+      ARCHIVE: ${{ matrix.artifact }}.${{ matrix.format }}
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      # https://github.com/longbridge/gpui-kit/blob/v0.12.0/website/docs/installation.md
+      # The optional speech feature (ALSA) is not enabled.
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc g++ clang pkg-config libfontconfig-dev libwayland-dev \
+            libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev \
+            libssl-dev libzstd-dev vulkan-validationlayers libvulkan1
+
+      # gpui-pre-apple 0.3.15 compiles Metal shaders using full Xcode.
+      - name: Locate the Metal compiler
+        if: runner.os == 'macOS'
+        run: xcrun --sdk macosx --find metal
+
+      # GPUI Kit's Linux backend locks oo7 0.6.0, which requires Rust 1.92+.
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+
+      - name: Build locked release
+        run: cargo +stable build --locked --release --target ${{ matrix.target }} --bin aoc-client
+
+      - name: Check Windows Credential Manager round trip
+        if: runner.os == 'Windows'
+        run: cargo +stable test --locked --release --target ${{ matrix.target }} --bin aoc-client windows_credential_round_trip_and_rejects_malformed_blobs
+
+      - name: Package macOS app
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          version=$(cargo +stable metadata --locked --format-version 1 --no-deps | \
+            jq -er '.packages[] | select(.name == "aoc-client") | .version | split("-")[0] | split("+")[0]')
+          bundle='December Workbench.app'
+          mkdir -p dist "$bundle/Contents/MacOS"
+          install -m 755 "target/$RUST_TARGET/release/aoc-client" "$bundle/Contents/MacOS/aoc-client"
+          cat > "$bundle/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleDevelopmentRegion</key><string>en</string>
+            <key>CFBundleDisplayName</key><string>December Workbench</string>
+            <key>CFBundleExecutable</key><string>aoc-client</string>
+            <key>CFBundleIdentifier</key><string>local.december-workbench</string>
+            <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+            <key>CFBundleName</key><string>December</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$version</string>
+            <key>CFBundleVersion</key><string>$version</string>
+            <key>LSMinimumSystemVersion</key><string>$MACOSX_DEPLOYMENT_TARGET</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          EOF
+          ditto -c -k --keepParent "$bundle" "dist/$ARCHIVE"
+          cd dist
+          shasum -a 256 "$ARCHIVE" > "$ARCHIVE.sha256"
+
+      - name: Package Linux executable
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p dist
+          tar -czf "dist/$ARCHIVE" -C "target/$RUST_TARGET/release" aoc-client
+          cd dist
+          sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
+
+      - name: Package Windows executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $archive = "dist/$env:ARCHIVE"
+          Compress-Archive -LiteralPath "target/$env:RUST_TARGET/release/aoc-client.exe" -DestinationPath $archive
+          $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath "$archive.sha256" -Encoding ascii -NoNewline -Value "$hash  $env:ARCHIVE`n"
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/${{ env.ARCHIVE }}
+            dist/${{ env.ARCHIVE }}.sha256
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: december-workbench-*
+          path: dist
+          merge-multiple: true
+
+      - name: Verify release archives
+        shell: bash
+        working-directory: dist
+        run: |
+          shopt -s nullglob
+          checksums=(december-workbench-*.sha256)
+          if (( ${#checksums[@]} != 4 )); then
+            echo 'Expected four platform checksums.' >&2
+            exit 1
+          fi
+          sha256sum --strict --check -- "${checksums[@]}"
+
+      - name: Publish GitHub release
+        shell: bash
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # Resolve the current remote tag to the exact commit built by the matrix.
+          tag_path=$(jq -rn --arg tag "$GITHUB_REF_NAME" '$tag | @uri')
+          tag_commit=$(gh api "repos/$GH_REPO/commits/tags/$tag_path" -H 'Accept: application/vnd.github.sha')
+          if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+            echo 'The release tag no longer points at the built commit.' >&2
+            exit 1
+          fi
+
+          # Resume an interrupted draft, without replacing an already published release.
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq '.isDraft'); then
+            if [[ "$draft" == false ]]; then
+              echo 'Release already published; leaving it unchanged.'
+              exit 0
+            fi
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes
+          fi
+          gh release upload "$GITHUB_REF_NAME" --clobber december-workbench-*
+          gh release edit "$GITHUB_REF_NAME" --verify-tag --draft=false
