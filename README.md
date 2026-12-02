@@ -6,8 +6,6 @@ https://github.com/user-attachments/assets/48573ca7-49f7-4532-89dc-df71563d70ac
 
 [Download the original recording (MOV, 2:03)](https://github.com/vstepanyuk/december-workbench/releases/download/v0.1.0/demo-original.mov)
 
-![December Workbench showing the Advent of Code sidebar, puzzle tabs, and Rust editor](media/screenshot.png)
-
 ## Install from GitHub Releases
 
 Open the [latest GitHub release](https://github.com/vstepanyuk/december-workbench/releases/latest). Under **Assets**, download the archive for your platform, not the GitHub-generated source archive. Each archive has a matching `.sha256` file.
